@@ -1,7 +1,7 @@
 "use client";
 
 import { guideImage } from '@/lib/curatedGuideImages';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { CalendarDays, Clock3, Compass, MapPinned, Navigation, Sliders, ArrowRight } from 'lucide-react';
 
@@ -12,13 +12,14 @@ import NewsletterBox from '@/components/NewsletterBox';
 import { PhoneFrame, PhoneScreenImage } from '@/components/AppPhoneMockup';
 import ScrollReveal from '@/components/ScrollReveal';
 
-import { listDestinations } from '@/lib/cms';
+import { getDestinations, listDestinations } from '@/lib/cms';
 import { destinationGuides } from '@/data/guidesData';
 import {
   VISIBLE_DESTINATION_IDS,
   publicGuideSlugs,
   visibleDestinations
 } from '@/data/destinationsCatalog';
+import { loadPublicGuides } from '@/lib/siteContent';
 
 function sameCity(left, right) {
   const normalize = (value) => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -113,31 +114,59 @@ function continentOf(country) {
   return CONTINENT_BY_COUNTRY[country] || 'Outros';
 }
 
-const featuredGuides = [
-  ...destinations.map((destination) => {
-    const guide = guideForDestination(destination);
-    return {
-      name: destination.name,
-      country: destination.country,
-      continent: continentOf(destination.country),
-      img: guide ? guideImage(guide, 'home') : destination.image,
-      phrase: guide?.subtitle || destination.description,
-      link: guide ? `/guias/${guide.slug}` : '/guias',
-      hasGuide: Boolean(guide)
-    };
-  }),
-  ...guideOnlyCities.map((guide) => ({
-    name: guide.city,
-    country: guide.country,
-    continent: continentOf(guide.country),
-    img: guideImage(guide, 'home'),
-    phrase: guide.subtitle,
-    link: `/guias/${guide.slug}`,
-    hasGuide: true
-  }))
-].sort((left, right) => featuredSortKey(left) - featuredSortKey(right));
+function buildFeaturedGuides(cmsDestinations, guidesMap, visibleIds, visibleEntries) {
+  const publicSlugSetLocal = new Set(visibleEntries.map((entry) => entry.slug).filter(Boolean));
+  const visibleCityKeysLocal = new Set(
+    visibleEntries.map((entry) =>
+      entry.city.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    )
+  );
+  const featuredOrderLocal = new Map(visibleIds.map((id, index) => [id, index]));
+  const visibleCms = cmsDestinations.filter((destination) =>
+    visibleCityKeysLocal.has(destination.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''))
+  );
+  const visibleGuides = Object.values(guidesMap).filter((guide) => publicSlugSetLocal.has(guide.slug));
+  const findGuide = (destination) =>
+    visibleGuides.find((guide) => sameCity(guide.city, destination.name)) || null;
+  const onlyGuides = visibleGuides.filter((guide) => !visibleCms.some((destination) => sameCity(destination.name, guide.city)));
+  const sortKey = (item) => {
+    const entry = visibleEntries.find((destination) => sameCity(destination.city, item.name));
+    return featuredOrderLocal.get(entry?.id) ?? 999;
+  };
 
-const CONTINENT_FILTERS = [
+  return [
+    ...visibleCms.map((destination) => {
+      const guide = findGuide(destination);
+      return {
+        name: destination.name,
+        country: destination.country,
+        continent: continentOf(destination.country),
+        img: guide ? guideImage(guide, 'home') : destination.image,
+        phrase: guide?.subtitle || destination.description,
+        link: guide ? `/guias/${guide.slug}` : '/guias',
+        hasGuide: Boolean(guide)
+      };
+    }),
+    ...onlyGuides.map((guide) => ({
+      name: guide.city,
+      country: guide.country,
+      continent: continentOf(guide.country),
+      img: guideImage(guide, 'home'),
+      phrase: guide.subtitle,
+      link: `/guias/${guide.slug}`,
+      hasGuide: true
+    }))
+  ].sort((left, right) => sortKey(left) - sortKey(right));
+}
+
+const featuredGuides = buildFeaturedGuides(
+  destinations,
+  destinationGuides,
+  VISIBLE_DESTINATION_IDS,
+  visibleDestinations()
+);
+
+const CONTINENT_FILTER_OPTIONS = [
   { id: 'Todos', label: 'Todos' },
   { id: 'Europa', label: '🇪🇺 Europa' },
   { id: 'Ásia', label: '⛩️ Ásia' },
@@ -145,7 +174,7 @@ const CONTINENT_FILTERS = [
   { id: 'América do Norte', label: '🏔️ América do Norte' },
   { id: 'África', label: '🦁 África' },
   { id: 'Oceania', label: '🌊 Oceania' }
-].filter((item) => item.id === 'Todos' || featuredGuides.some((guide) => guide.continent === item.id));
+];
 
 const PREMIUM_SLIDE_CATALOG_ID = {
   paris: 'paris',
@@ -336,18 +365,21 @@ const premiumSlidesAll = [
   }
 ];
 
-const premiumSlides = premiumSlidesAll
-  .filter((slide) => {
-    const catalogId = PREMIUM_SLIDE_CATALOG_ID[slide.id];
-    return catalogId && featuredOrder.has(catalogId);
-  })
-  .sort(
-    (a, b) =>
-      featuredOrder.get(PREMIUM_SLIDE_CATALOG_ID[a.id]) -
-      featuredOrder.get(PREMIUM_SLIDE_CATALOG_ID[b.id])
-  );
+function buildPremiumSlides(visibleIds) {
+  const order = new Map(visibleIds.map((id, index) => [id, index]));
+  return premiumSlidesAll
+    .filter((slide) => {
+      const catalogId = PREMIUM_SLIDE_CATALOG_ID[slide.id];
+      return catalogId && order.has(catalogId);
+    })
+    .sort(
+      (a, b) =>
+        order.get(PREMIUM_SLIDE_CATALOG_ID[a.id]) -
+        order.get(PREMIUM_SLIDE_CATALOG_ID[b.id])
+    );
+}
 
-const publishedDestinationCount = featuredGuides.length;
+const premiumSlides = buildPremiumSlides(VISIBLE_DESTINATION_IDS);
 
 // Dynamic CSS filters per destination for a cinematic, elegant, lower-saturation look
 const getSlideFilterClass = (id) => {
@@ -406,13 +438,45 @@ export default function Home() {
   const [currentSlide, setCurrentSlide] = useState(0);
   const [progress, setProgress] = useState(0);
   const [guideContinent, setGuideContinent] = useState('Todos');
+  const [homeGuides, setHomeGuides] = useState(featuredGuides);
+  const [homeSlides, setHomeSlides] = useState(premiumSlides);
   const slideItemRefs = useRef([]);
+  const continentFilters = useMemo(
+    () => CONTINENT_FILTER_OPTIONS.filter((item) => item.id === 'Todos' || homeGuides.some((guide) => guide.continent === item.id)),
+    [homeGuides]
+  );
+  const publishedDestinationCount = homeGuides.length;
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadHomeContent() {
+      const [cmsDestinations, publicGuides] = await Promise.all([
+        getDestinations(),
+        loadPublicGuides()
+      ]);
+      if (cancelled) return;
+      const visibleEntries = publicGuides.catalog.destinations.filter((entry) =>
+        publicGuides.catalog.visibleDestinationIds.includes(entry.id)
+      );
+      setHomeGuides(buildFeaturedGuides(
+        cmsDestinations,
+        publicGuides.guides,
+        publicGuides.catalog.visibleDestinationIds,
+        visibleEntries
+      ));
+      setHomeSlides(buildPremiumSlides(publicGuides.catalog.visibleDestinationIds));
+    }
+    loadHomeContent();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Auto transition for Hero Carousel
   useEffect(() => {
     setProgress(0);
     const interval = setInterval(() => {
-      setCurrentSlide((prev) => (prev + 1) % premiumSlides.length);
+      setCurrentSlide((prev) => (prev + 1) % Math.max(homeSlides.length, 1));
     }, 6000);
 
     const progressInterval = setInterval(() => {
@@ -476,7 +540,7 @@ export default function Home() {
         <section className="relative min-h-[60vh] lg:min-h-screen flex items-center justify-start pt-[64px] pb-12 lg:pt-[78px] lg:pb-20 overflow-hidden bg-bg-light text-brand-navy">
           {/* Parallax Background Crossfade */}
           <div className="absolute inset-0 z-0 select-none pointer-events-none">
-            {premiumSlides.map((slide, idx) => (
+            {homeSlides.map((slide, idx) => (
               <div
                 key={slide.id}
                 className={`absolute inset-0 bg-cover bg-center transition-all duration-[1200ms] ${idx === currentSlide ? 'opacity-[0.88] scale-102' : 'opacity-0 scale-100'
@@ -492,7 +556,7 @@ export default function Home() {
             <div
               className="absolute inset-0 z-5 pointer-events-none transition-all duration-[1200ms]"
               style={{
-                backgroundImage: getSlideDarkOverlayStyle(premiumSlides[currentSlide].id)
+                backgroundImage: getSlideDarkOverlayStyle(homeSlides[currentSlide].id)
               }}
             />
             {/* Elegant light linear overlay (Option A - Editorial Style) */}
@@ -523,7 +587,7 @@ export default function Home() {
             <div
               className="absolute inset-0 z-10 pointer-events-none transition-all duration-[1200ms]"
               style={{
-                backgroundColor: getSlideWarmOverlayStyle(premiumSlides[currentSlide].id)
+                backgroundColor: getSlideWarmOverlayStyle(homeSlides[currentSlide].id)
               }}
             />
           </div>
@@ -541,19 +605,19 @@ export default function Home() {
                       Roteiros personalizados
                     </span>
                     <span className="bg-brand-navy/5 border border-brand-navy/10 text-brand-navy text-[10px] sm:text-[12px] font-bold tracking-wide px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-full w-fit flex items-center gap-1">
-                      📍 {premiumSlides[currentSlide].country}
+                      📍 {homeSlides[currentSlide].country}
                     </span>
                   </div>
 
                   <div className="flex flex-col gap-1 lg:gap-2 text-center sm:text-left w-full">
                     <h1
-                      style={getHeroTextShadow(premiumSlides[currentSlide].id)}
+                      style={getHeroTextShadow(homeSlides[currentSlide].id)}
                       className="font-headers text-brand-navy font-extrabold text-[30px] sm:text-[46px] lg:text-[clamp(56px,6vw,88px)] leading-[1.0] lg:leading-[0.95] tracking-[-0.03em] max-w-3xl transition-all duration-500 overflow-wrap-normal"
                     >
-                      {premiumSlides[currentSlide].name}
+                      {homeSlides[currentSlide].name}
                     </h1>
                     <p
-                      style={getHeroTextShadow(premiumSlides[currentSlide].id)}
+                      style={getHeroTextShadow(homeSlides[currentSlide].id)}
                       className="font-headers text-brand-navy font-bold text-base sm:text-xl lg:text-[1.38rem] leading-snug tracking-tight max-w-2xl hidden sm:block"
                     >
                       A sua próxima viagem, planejada em minutos.
@@ -561,14 +625,14 @@ export default function Home() {
                   </div>
 
                   <p
-                    style={getHeroTextShadow(premiumSlides[currentSlide].id)}
+                    style={getHeroTextShadow(homeSlides[currentSlide].id)}
                     className="text-xs sm:text-base text-brand-navy/80 leading-relaxed max-w-2xl line-clamp-2 sm:line-clamp-none text-center sm:text-left font-medium"
                   >
                     A 2GO cria roteiros personalizados e une tecnologia, curadoria e praticidade para você viajar do seu jeito.
                   </p>
 
                   <div className="flex items-center mt-0.5 bg-brand-navy/5 border border-brand-navy/10 px-3.5 py-2 rounded-xl w-full max-w-full text-xs sm:text-sm">
-                    <span className="text-brand-navy/85 text-sm italic font-medium break-words">"{premiumSlides[currentSlide].phrase}"</span>
+                    <span className="text-brand-navy/85 text-sm italic font-medium break-words">"{homeSlides[currentSlide].phrase}"</span>
                   </div>
 
                   <div className="hidden lg:flex flex-col gap-2 mt-2 w-full sm:w-auto items-center sm:items-start">
@@ -581,7 +645,7 @@ export default function Home() {
                         Baixar o App
                       </button>
                       <Link
-                        href={premiumSlides[currentSlide].ctaLink}
+                        href={homeSlides[currentSlide].ctaLink}
                         className="w-full max-w-[280px] sm:w-auto border border-brand-navy text-brand-navy hover:bg-brand-navy/5 bg-transparent font-bold px-8 py-3.5 rounded-xl transition-all inline-flex items-center justify-center"
                       >
                         Ver destino
@@ -631,7 +695,7 @@ export default function Home() {
                 <span className="text-[11px] lg:text-[12px] font-black text-brand-navy/60 tracking-wide mb-2 lg:mb-3 block text-center lg:text-left">Mais destinos</span>
 
                 <div className="mais-destinos-scroll flex flex-row lg:flex-col overflow-x-auto lg:overflow-x-hidden lg:overflow-y-scroll lg:max-h-[min(36rem,calc(100vh-9rem))] gap-2 pb-4 lg:pb-1 flex-nowrap lg:flex-nowrap w-full px-1 lg:pr-1 lg:px-0 snap-x lg:snap-none snap-mandatory scroll-smooth">
-                  {premiumSlides.map((slide, idx) => {
+                  {homeSlides.map((slide, idx) => {
                     const isSelected = idx === currentSlide;
                     return (
                       <button
@@ -811,7 +875,7 @@ export default function Home() {
             </div>
 
             <div className="flex gap-3 overflow-x-auto pb-4 mb-4 custom-scrollbar-hide flex-nowrap border-b border-border-gray/30 min-w-0 max-w-full">
-              {CONTINENT_FILTERS.map((cat) => {
+              {continentFilters.map((cat) => {
                 const selected = guideContinent === cat.id;
                 return (
                   <button
@@ -830,7 +894,7 @@ export default function Home() {
             </div>
 
             <div className="flex gap-4 sm:gap-6 overflow-x-auto pb-6 custom-scrollbar-hide snap-x snap-mandatory min-w-0 max-w-full">
-              {featuredGuides
+              {homeGuides
                 .filter((dest) => guideContinent === 'Todos' || dest.continent === guideContinent)
                 .map((dest) => (
                   <Link

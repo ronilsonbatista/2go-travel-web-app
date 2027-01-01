@@ -18,10 +18,7 @@ import {
   GUIAS_DESTINATIONS,
   normalizeSearch
 } from '@/lib/guiasDestinations';
-
-const REGION_OPTIONS = ALL_REGION_OPTIONS.filter((region) =>
-  GUIAS_DESTINATIONS.some((destination) => destination.region === region.id)
-);
+import { loadPublicGuides } from '@/lib/siteContent';
 
 function coverOf(guide) {
   return guideImage(guide, 'guide-card');
@@ -48,6 +45,24 @@ function GuiasDestinosCatalog() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [isDownloadOpen, setIsDownloadOpen] = useState(false);
+  const [catalogDestinations, setCatalogDestinations] = useState(GUIAS_DESTINATIONS);
+  const [regionOptions, setRegionOptions] = useState(ALL_REGION_OPTIONS);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadPublicGuides().then((loaded) => {
+      if (cancelled) return;
+      setCatalogDestinations(loaded.destinations);
+      setRegionOptions(loaded.catalog.regionOptions || ALL_REGION_OPTIONS);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const visibleRegionOptions = regionOptions.filter((region) =>
+    catalogDestinations.some((destination) => destination.region === region.id)
+  );
 
   const urlQuery = searchParams.get('q') || '';
   const activeRegion = searchParams.get('regiao') || null;
@@ -86,7 +101,7 @@ function GuiasDestinosCatalog() {
 
   const filtered = useMemo(() => {
     const query = normalizeSearch(searchQuery.trim());
-    return GUIAS_DESTINATIONS.filter((destination) => {
+    return catalogDestinations.filter((destination) => {
       if (activeRegion && destination.region !== activeRegion) return false;
       if (!query) return true;
       const haystack = [
@@ -99,7 +114,7 @@ function GuiasDestinosCatalog() {
       ];
       return haystack.some((field) => normalizeSearch(field).includes(query));
     });
-  }, [searchQuery, activeRegion]);
+  }, [searchQuery, activeRegion, catalogDestinations]);
 
   const publishedCount = filtered.filter((d) => d.published).length;
   const hasActiveFilters = Boolean(searchQuery.trim()) || Boolean(activeRegion);
@@ -156,14 +171,14 @@ function GuiasDestinosCatalog() {
               />
             </div>
 
-            {REGION_OPTIONS.length > 1 ? (
+            {visibleRegionOptions.length > 1 ? (
               <div className="mt-3 -mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5 custom-scrollbar-hide">
                 <FilterChip
                   active={!activeRegion}
                   onClick={() => updateParams({ regiao: null })}
                   label="Todas"
                 />
-                {REGION_OPTIONS.map((region) => (
+                {visibleRegionOptions.map((region) => (
                   <FilterChip
                     key={region.id}
                     active={activeRegion === region.id}

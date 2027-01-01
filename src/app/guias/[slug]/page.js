@@ -1,32 +1,31 @@
 import React from 'react';
 import { notFound } from 'next/navigation';
 import { getBlogPostBySlug, getBlogPosts } from '@/lib/cms';
-import { destinationGuides } from '@/data/guidesData';
-import { isGuideSlugPublic, publicGuideSlugs } from '@/data/destinationsCatalog';
+import { isPublicGuideSlug, loadGuideBySlug, loadPublicGuides } from '@/lib/siteContent';
 import BlogPostClient from '@/components/BlogPostClient';
 import GuideArticleClient from '@/components/GuideArticleClient';
 import { absoluteSiteUrl } from '@/lib/site';
 
 export async function generateMetadata({ params }) {
   const { slug } = await params;
+  const guide = await loadGuideBySlug(slug);
 
-  if (destinationGuides[slug]) {
-    if (!isGuideSlugPublic(slug)) {
+  if (guide) {
+    if (!(await isPublicGuideSlug(slug))) {
       return {
         title: 'Guia Não Encontrado | 2GO Travel',
         description: 'O guia solicitado não foi encontrado.'
       };
     }
-    const guide = destinationGuides[slug];
     return {
-      title: guide.metaTitle,
-      description: guide.metaDescription,
+      title: guide.metaTitle || guide.title || `${guide.city}: Guia completo`,
+      description: guide.metaDescription || guide.subtitle,
       alternates: {
         canonical: absoluteSiteUrl(`/guias/${slug}`)
       },
       openGraph: {
-        title: guide.metaTitle,
-        description: guide.metaDescription,
+        title: guide.metaTitle || guide.title || `${guide.city}: Guia completo`,
+        description: guide.metaDescription || guide.subtitle,
         type: 'article',
         images: [{ url: guide.heroImage, width: 1200, height: 630, alt: guide.title }]
       }
@@ -55,8 +54,9 @@ export async function generateMetadata({ params }) {
 
 export async function generateStaticParams() {
   const posts = await getBlogPosts();
+  const { publicSlugs } = await loadPublicGuides();
   const slugs = new Set([
-    ...publicGuideSlugs(),
+    ...publicSlugs,
     ...posts.map(post => post.slug)
   ]);
   return [...slugs].map(slug => ({ slug }));
@@ -64,13 +64,13 @@ export async function generateStaticParams() {
 
 export default async function BlogPostPage({ params }) {
   const { slug } = await params;
+  const guide = await loadGuideBySlug(slug);
 
-  if (destinationGuides[slug]) {
-    // Hidden destinations stay in the repo but are not publicly browsable.
-    if (!isGuideSlugPublic(slug)) {
+  if (guide) {
+    if (!(await isPublicGuideSlug(slug))) {
       notFound();
     }
-    return <GuideArticleClient guide={destinationGuides[slug]} />;
+    return <GuideArticleClient guide={guide} />;
   }
 
   const post = await getBlogPostBySlug(slug);
