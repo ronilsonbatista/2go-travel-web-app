@@ -1,14 +1,15 @@
 import { getDestinations, getItineraries, getBlogPosts } from '@/lib/cms';
-import { publicGuideSlugs } from '@/data/destinationsCatalog';
+import { loadPublicGuides } from '@/lib/siteContent';
 import { buildSitemapEntries } from '@/lib/sitemapEntries';
 import { SITE_URL } from '@/lib/site';
 import nextConfig from '../../next.config.mjs';
 
 export default async function sitemap() {
-  const [destinations, itineraries, blogPosts] = await Promise.all([
+  const [destinations, itineraries, blogPosts, publicGuides] = await Promise.all([
     getDestinations(),
     getItineraries(),
-    getBlogPosts()
+    getBlogPosts(),
+    loadPublicGuides()
   ]);
 
   const redirectSources = (await nextConfig.redirects()).map((redirect) => redirect.source);
@@ -18,7 +19,7 @@ export default async function sitemap() {
     destinations,
     itineraries,
     blogPosts,
-    guideSlugs: publicGuideSlugs(),
+    guideSlugs: publicGuides.publicSlugs,
     redirectSources
   });
 }

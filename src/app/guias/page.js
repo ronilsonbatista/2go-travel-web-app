@@ -33,23 +33,20 @@ import {
   GUIAS_DESTINATIONS,
   normalizeSearch
 } from '@/lib/guiasDestinations';
+import { loadPublicGuides } from '@/lib/siteContent';
 
 function coverOf(guide) {
   return guideImage(guide, 'guide-card');
 }
 
-const DESTINATIONS = GUIAS_DESTINATIONS;
-const FEATURED = getFeaturedDestinations();
-const regionsWithVisible = new Set(DESTINATIONS.map((destination) => destination.region));
-
-const REGIONS = [
+const REGION_CARDS = [
   { id: 'europa', label: 'Europa', detail: 'Capitais clássicas e costa europeia.', icon: Landmark, match: 'Europa' },
   { id: 'america-sul', label: 'América do Sul', detail: 'Brasil, Cone Sul e Andes.', icon: Waves, match: 'América do Sul' },
   { id: 'america-norte', label: 'América do Norte', detail: 'EUA, México e Caribe.', icon: Building2, match: 'América do Norte' },
   { id: 'asia', label: 'Ásia', detail: 'Oriente, metrôs e street food.', icon: Compass, match: 'Ásia' },
   { id: 'oriente-medio', label: 'Oriente Médio', detail: 'Entre continentes e desertos.', icon: Mountain, match: 'Oriente Médio' },
   { id: 'todos', label: 'Todos os destinos', detail: 'Catálogo completo com filtros.', icon: Globe2, match: null }
-].filter((region) => region.match == null || regionsWithVisible.has(region.match));
+];
 
 export default function GuiasIndex() {
   const [isDownloadOpen, setIsDownloadOpen] = useState(false);
@@ -57,10 +54,35 @@ export default function GuiasIndex() {
   const [activeRegion, setActiveRegion] = useState(null);
   const carouselRef = useRef(null);
   const [paused, setPaused] = useState(false);
+  const [destinations, setDestinations] = useState(GUIAS_DESTINATIONS);
+  const [featured, setFeatured] = useState(getFeaturedDestinations());
+  const [regionOptions, setRegionOptions] = useState(REGION_OPTIONS);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadPublicGuides().then((loaded) => {
+      if (cancelled) return;
+      setDestinations(loaded.destinations);
+      setFeatured(loaded.featured);
+      setRegionOptions(loaded.catalog.regionOptions || REGION_OPTIONS);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const regionsWithVisible = useMemo(
+    () => new Set(destinations.map((destination) => destination.region)),
+    [destinations]
+  );
+  const regions = useMemo(
+    () => REGION_CARDS.filter((region) => region.match == null || regionsWithVisible.has(region.match)),
+    [regionsWithVisible]
+  );
 
   const filtered = useMemo(() => {
     const query = normalizeSearch(searchQuery.trim());
-    return DESTINATIONS.filter((destination) => {
+    return destinations.filter((destination) => {
       if (activeRegion && destination.region !== activeRegion) return false;
       if (!query) return true;
       const haystack = [
@@ -73,14 +95,14 @@ export default function GuiasIndex() {
       ];
       return haystack.some((field) => normalizeSearch(field).includes(query));
     });
-  }, [searchQuery, activeRegion]);
+  }, [searchQuery, activeRegion, destinations]);
 
   const featuredCarousel = useMemo(() => {
     if (!activeRegion && !searchQuery.trim()) {
-      return FEATURED;
+      return featured;
     }
     return filtered.filter((d) => d.published);
-  }, [activeRegion, searchQuery, filtered]);
+  }, [activeRegion, searchQuery, filtered, featured]);
 
   const publishedCount = filtered.filter((d) => d.published).length;
 
@@ -160,13 +182,13 @@ export default function GuiasIndex() {
                 onClick={scrollToCatalog}
                 className="mt-4 inline-flex min-h-11 items-center gap-1 text-sm font-extrabold text-brand-orange hover:text-brand-navy"
               >
-                Ver todos os {DESTINATIONS.length} destinos
+                Ver todos os {destinations.length} destinos
                 <ArrowRight className="h-4 w-4" />
               </button>
             </ScrollReveal>
 
             <ScrollReveal className="relative lg:col-span-7 min-w-0" delay={80}>
-              <GuiasHeroHighlight destinations={FEATURED} />
+              <GuiasHeroHighlight destinations={featured} />
             </ScrollReveal>
           </section>
 
@@ -189,7 +211,7 @@ export default function GuiasIndex() {
             </div>
 
             <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 custom-scrollbar-hide sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-3 xl:grid-cols-6">
-              {REGIONS.map((region, index) => {
+              {regions.map((region, index) => {
                 const Icon = region.icon;
                 const selected = activeRegion === region.match || (!activeRegion && region.match === null);
                 return (
@@ -351,7 +373,7 @@ export default function GuiasIndex() {
                   onClick={() => setActiveRegion(null)}
                   label="Todas"
                 />
-                {REGION_OPTIONS.filter((region) => regionsWithVisible.has(region.id)).map((region) => (
+                {regionOptions.filter((region) => regionsWithVisible.has(region.id)).map((region) => (
                   <FilterChip
                     key={region.id}
                     active={activeRegion === region.id}

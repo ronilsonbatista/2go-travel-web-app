@@ -1,5 +1,7 @@
 // 2GO Travel Headless CMS Layer Mock (Sanity/Contentful/Supabase Ready)
 
+import { coreGet } from './coreBlog.js';
+
 const destinations = {
   paris: {
     name: 'Paris',
@@ -747,7 +749,18 @@ const blogPosts = [
   }
 ];
 
-// Async CMS Interface Mock functions for dynamic server fetching simulation
+// Async CMS Interface: Core public reads, with the local seed as fallback.
+
+function asPost(post) {
+  if (!post) return null;
+  return {
+    ...post,
+    excerpt: post.excerpt || post.summary || '',
+    date: post.date || post.displayDate || '',
+    image: post.image || post.coverImage || '',
+    readTime: post.readTime || '',
+  };
+}
 
 export function listDestinations() {
   return Object.values(destinations);
@@ -766,29 +779,44 @@ export function listBlogPosts() {
 }
 
 export async function getDestinations() {
+  const remote = await coreGet('/blog/cms-destinations');
+  if (Array.isArray(remote) && remote.length) return remote;
   return listDestinations();
 }
 
 export async function getDestinationBySlug(slug) {
+  const remote = await coreGet(`/blog/cms-destinations/${encodeURIComponent(slug)}`);
+  if (remote && remote.slug) return remote;
   return destinations[slug] || null;
 }
 
 export async function getItineraries() {
+  const remote = await coreGet('/blog/itineraries');
+  if (Array.isArray(remote) && remote.length) return remote;
   return listItineraries();
 }
 
 export async function getItineraryBySlug(slug) {
+  const remote = await coreGet(`/blog/itineraries/${encodeURIComponent(slug)}`);
+  if (remote && remote.slug) return remote;
   return itineraries[slug] || null;
 }
 
 export async function getItinerariesForDestination(destSlug) {
+  const remote = await coreGet(`/blog/itineraries?destinationSlug=${encodeURIComponent(destSlug)}`);
+  if (Array.isArray(remote)) return remote;
   return listItinerariesForDestination(destSlug);
 }
 
 export async function getBlogPosts() {
+  const remote = await coreGet('/blog/posts?limit=100');
+  const list = Array.isArray(remote) ? remote : remote?.data;
+  if (Array.isArray(list) && list.length) return list.map(asPost);
   return listBlogPosts();
 }
 
 export async function getBlogPostBySlug(slug) {
+  const remote = await coreGet(`/blog/posts/${encodeURIComponent(slug)}`);
+  if (remote && remote.slug) return asPost(remote);
   return blogPosts.find(post => post.slug === slug) || null;
 }

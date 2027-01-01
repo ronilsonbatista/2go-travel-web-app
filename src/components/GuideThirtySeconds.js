@@ -217,7 +217,12 @@ function CityMapCanvas({ mapSrc, pins, activeId, onSelect, mode, animate = true 
 }
 
 export default function GuideThirtySeconds({ guide }) {
-  const data = useMemo(() => getThirtySeconds(guide), [guide]);
+  const data = useMemo(() => {
+    if (guide?.thirtySeconds && (guide.thirtySeconds.facts?.length || guide.thirtySeconds.regions?.length || guide.thirtySeconds.hotels?.length)) {
+      return guide.thirtySeconds;
+    }
+    return getThirtySeconds(guide);
+  }, [guide]);
   const mapSrc = useMemo(() => mapImageFor(guide), [guide]);
   const [tab, setTab] = useState('map');
   const [activeRegion, setActiveRegion] = useState(data.regions[0]?.id || null);
@@ -233,7 +238,7 @@ export default function GuideThirtySeconds({ guide }) {
   const attractionPins = useMemo(() => {
     const items = (guide?.attractions || []).slice(0, 6);
     if (!items.length) return data.regions;
-    const precomputed = GUIDE_ATTRACTION_PINS[guide?.slug] || [];
+    const precomputed = (guide?.attractionPins?.length ? guide.attractionPins : GUIDE_ATTRACTION_PINS[guide?.slug]) || [];
     return items.map((att, index) => {
       const region = data.regions[index % Math.max(data.regions.length, 1)];
       const matchingPrecomputed = precomputed.find((p) => p.name === att.name) || precomputed[index];
